@@ -1,6 +1,8 @@
-# WeJamBot（0x02）
+# WeJamBot（0x02）— 已归档
 
-> **一体交付 / 安装请用** → [potatoblock-dev/0x02](https://github.com/potatoblock-dev/0x02)（`bridge/` + `host/` 一体仓，部署说明以该 README 为准）。
+> **本仓自 2026-12-05 起归档（历史参考）。** 日常开发与安装请看 [potatoblock-dev/0x02](https://github.com/potatoblock-dev/0x02)
+> （`bridge/` + `host/` 总包，含 `host/console/`）。桥的上游开发在 [baitang-bt/Callus-Bridge](https://github.com/baitang-bt/Callus-Bridge)。
+> 归档点：tag `archive/wejam-dev-2026-12-05`。
 
 微信侧产品仓：**0x01 文本闲聊脑 + WeJam 眼睛/手**。上游驱动仍见 [Potatoblock-Dev/WeJamBot](https://github.com/Potatoblock-Dev/WeJamBot)；QQ 官方机器人脑仍是 [baitang-bt/0x01](https://github.com/baitang-bt/0x01)。本仓镜像推送到 [Potatoblock-Dev/WeJambBot_0x02](https://github.com/Potatoblock-Dev/WeJambBot_0x02)。
 
