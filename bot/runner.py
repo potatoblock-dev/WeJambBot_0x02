@@ -31,6 +31,7 @@ from bot.prompt_evolution.writer import PromptEvolutionWriter
 from bot.reply import TextSender
 from bot.reply_policy import ReplyGate, load_reply_settings
 from bot.seed import seed_runtime_files
+from bot.stickers.catalog import StickerCatalog
 from bot.transcript.store import TranscriptStore
 
 _log = logging.getLogger(__name__)
@@ -41,10 +42,11 @@ def build_bot() -> ChatBot:
     settings = load_settings()
     seed_runtime_files(settings)
     catalog = PersonaCatalog(settings.personas_index_path, settings.personas_dir)
+    stickers = StickerCatalog(settings.stickers_index_path, settings.stickers_dir)
     gate = ReplyGate(settings.reply_policy_path)
     chat_llm = build_chat_llm(
         settings,
-        prompts=PromptBook(catalog, gate=gate),
+        prompts=PromptBook(catalog, gate=gate, stickers=stickers),
     )
     archive_llm = build_archive_llm(settings)
     db_path = settings.data_dir / "bot.sqlite3"
@@ -221,7 +223,16 @@ def run_loop(
             )
             hands = opener()
             try:
-                bot.bind_sender(TextSender(hands))
+                stickers = StickerCatalog(
+                    settings.stickers_index_path, settings.stickers_dir
+                )
+                bot.bind_sender(
+                    TextSender(
+                        hands,
+                        resolve_sticker=stickers.path_for,
+                        known_sticker_ids=lambda: set(stickers.known_ids()),
+                    )
+                )
                 bot.bind_eyes(hands)
                 consume_messages(
                     hands,

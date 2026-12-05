@@ -112,7 +112,8 @@ def fetch_qr_png(target: str) -> tuple[bytes, str]:
 
 def submit_login(target: str) -> str:
     """Trigger one-click login when the driver is in that phase."""
-    with Client(target, timeout=8) as client:
+    # Clicking the login button can wait briefly on the agent UI lock.
+    with Client(target, timeout=45) as client:
         state = client.submit_login()
         return PHASE_NAME.get(state.phase, str(state.phase))
 

@@ -1,0 +1,10 @@
+# Local outbound stickers under data/stickers/.
+# Model replies may embed [[sticker:id]] to send one.
+# Add files via the console (manual); no auto-learn from chat crops.
+
+[[sticker]]
+id = "drinking_tea"
+file = "drinking_tea.gif"
+md5 = "167c5fa8dc53ece53d43e2e6ecd0900e"
+description = "a_gril_is_drinking_tea"
+source = "manual"

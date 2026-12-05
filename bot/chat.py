@@ -21,7 +21,8 @@ from bot.llm.types import ChatCompleter
 from bot.memory.store import MemoryStore
 from bot.prompt_evolution.store import PromptEvolutionStore
 from bot.prompt_evolution.writer import PromptEvolutionWriter
-from bot.reply import TextSender, strip_sticker_markers
+from bot.mental_draft import parse_mental_draft
+from bot.reply import TextSender, memory_reply_text
 from bot.reply_policy import (
     ReplyGate,
     is_addressed,
@@ -542,9 +543,41 @@ class ChatBot:
                 prompt_evolution=evolution_text,
                 image_paths=message.image_paths,
             )
-            reply = strip_sticker_markers(reply)
-            if not reply.strip():
+            if not (reply or "").strip():
                 _log.warning("empty llm reply session=%s", message.session_id)
+                self._gate.abandon_reply_slot()
+                slot_open = False
+                return
+            # Fallback copy: no mental draft; do not invent 想/回 around it.
+            if reply.strip() == LLM_UNAVAILABLE_REPLY:
+                draft = None
+                outbound = reply.strip()
+            else:
+                draft = parse_mental_draft(reply)
+                if draft.had_draft:
+                    _log.info(
+                        "心理活动 session=%s 回=%s 想=%r",
+                        message.session_id,
+                        (
+                            "是"
+                            if draft.should_reply is True
+                            else ("否" if draft.should_reply is False else "?")
+                        ),
+                        (draft.thought or "")[:120],
+                    )
+                if draft.should_reply is False:
+                    _log.info(
+                        "mental draft skip reply session=%s", message.session_id
+                    )
+                    self._gate.abandon_reply_slot()
+                    slot_open = False
+                    return
+                outbound = draft.body
+            if not (outbound or "").strip():
+                _log.info(
+                    "mental draft empty body session=%s; skip send",
+                    message.session_id,
+                )
                 self._gate.abandon_reply_slot()
                 slot_open = False
                 return
@@ -556,7 +589,7 @@ class ChatBot:
                 slot_open = False
                 return
             _log.info("正在发送 session=%s", message.session_id)
-            sent = self._sender.send_bubbles(message.chat, reply)
+            sent = self._sender.send_bubbles(message.chat, outbound)
             if sent <= 0:
                 _log.warning("reply not delivered session=%s", message.session_id)
                 self._gate.abandon_reply_slot()
@@ -566,7 +599,7 @@ class ChatBot:
             self._gate.confirm_reply_slot()
             slot_open = False
             # Fallback copy must not open un-@ threads or enter memory.
-            if reply.strip() == LLM_UNAVAILABLE_REPLY:
+            if outbound.strip() == LLM_UNAVAILABLE_REPLY:
                 _log.info(
                     "replied with llm-unavailable fallback; skip memory session=%s",
                     message.session_id,
@@ -577,14 +610,22 @@ class ChatBot:
             policy = self._gate.current()
             if message.is_group and not is_addressed(message, policy.bot_names):
                 self._gate.note_unmentioned_reply(message.group_id, now)
+            known_ids = None
+            known_fn = getattr(self._sender, "known_ids", None)
+            if callable(known_fn):
+                known_ids = known_fn()
+            # Memory / transcript / archive get outbound body only — never 想/回.
+            memory_reply = memory_reply_text(outbound, known_ids=known_ids)
             self._memory.append(message.session_id, "user", user_text)
-            self._memory.append(message.session_id, "assistant", reply)
-            self._append_bot_reply(message.chat, reply)
-            _log.info("replied session=%s preview=%r", message.session_id, reply[:80])
+            self._memory.append(message.session_id, "assistant", memory_reply)
+            self._append_bot_reply(message.chat, memory_reply)
+            _log.info(
+                "replied session=%s preview=%r", message.session_id, outbound[:80]
+            )
             await self._run_archive_writers(
                 message,
                 user_text=user_text,
-                assistant_text=reply,
+                assistant_text=outbound,
                 speaker_name=speaker,
                 culture_text=culture_text,
                 write_knowledge=True,

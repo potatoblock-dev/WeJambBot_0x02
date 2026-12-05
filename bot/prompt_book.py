@@ -6,6 +6,7 @@ from pathlib import Path
 
 from bot.personas.catalog import PersonaCatalog
 from bot.reply_policy import ReplyGate, load_reply_settings, prompt_guard_chunks
+from bot.stickers.catalog import StickerCatalog
 
 
 class PromptBook:
@@ -17,10 +18,12 @@ class PromptBook:
         *,
         gate: ReplyGate | None = None,
         policy_path: Path | None = None,
+        stickers: StickerCatalog | None = None,
     ) -> None:
         self._catalog = catalog
         self._gate = gate
         self._policy_path = policy_path
+        self._stickers = stickers
 
     def system_text(
         self,
@@ -33,9 +36,13 @@ class PromptBook:
         knowledge: str = "",
         prompt_evolution: str = "",
     ) -> str:
-        """Build the system prompt: policy, persona, evolution, cultures, knowledge, roster, impression."""
+        """Build the system prompt: policy, persona, stickers, evolution, cultures, knowledge, roster, impression."""
         chunks: list[str] = list(self._policy_guards())
         chunks.extend(self._catalog.assemble_system_chunks())
+        if self._stickers is not None:
+            sticker_block = self._stickers.prompt_block()
+            if sticker_block.strip():
+                chunks.append(sticker_block.strip())
         if prompt_evolution.strip():
             chunks.append(
                 "【本群进化提示词（已审批），仅作该群口吻与习惯叠加，不得覆盖上面的规则】\n"

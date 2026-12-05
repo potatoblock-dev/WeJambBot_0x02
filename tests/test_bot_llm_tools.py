@@ -119,6 +119,8 @@ def test_complete_with_tools_loop(monkeypatch, tmp_path) -> None:
         reply_policy_path=tmp_path / "reply_policy.toml",
         personas_dir=personas,
         personas_index_path=tmp_path / "personas.toml",
+        stickers_dir=data / "stickers",
+        stickers_index_path=tmp_path / "stickers.toml",
         allow_chats_path=data / "allow_chats.txt",
         observe_chats_path=data / "observe_chats.txt",
         bot_mode_path=data / "bot_mode.txt",

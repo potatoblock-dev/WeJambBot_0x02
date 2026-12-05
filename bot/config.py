@@ -60,6 +60,8 @@ class Settings:
     reply_policy_path: Path
     personas_dir: Path
     personas_index_path: Path
+    stickers_dir: Path
+    stickers_index_path: Path
     allow_chats_path: Path
     observe_chats_path: Path
     bot_mode_path: Path
@@ -83,6 +85,8 @@ def load_settings() -> Settings:
     data_dir.mkdir(parents=True, exist_ok=True)
     personas_dir = Path(_env("PERSONAS_DIR") or str(data_dir / "personas"))
     personas_dir.mkdir(parents=True, exist_ok=True)
+    stickers_dir = Path(_env("STICKERS_DIR") or str(data_dir / "stickers"))
+    stickers_dir.mkdir(parents=True, exist_ok=True)
     llm_base = _env("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
     llm_key = _env("LLM_API_KEY")
     llm_model = _env("LLM_MODEL", "deepseek-flash")
@@ -109,6 +113,10 @@ def load_settings() -> Settings:
         personas_dir=personas_dir,
         personas_index_path=Path(
             _env("PERSONAS_INDEX_PATH") or str(_ROOT / "personas.toml")
+        ),
+        stickers_dir=stickers_dir,
+        stickers_index_path=Path(
+            _env("STICKERS_INDEX_PATH") or str(_ROOT / "stickers.toml")
         ),
         allow_chats_path=Path(
             _env("ALLOW_CHATS_PATH") or str(data_dir / "allow_chats.txt")

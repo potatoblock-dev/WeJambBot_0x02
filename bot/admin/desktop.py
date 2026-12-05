@@ -68,8 +68,15 @@ from bot.admin.docker_control import DockerSnapshot
 from bot.admin.drop_import import enable_file_drop
 from bot.admin import file_import as archive_import
 from bot.admin.nav import ConsoleNav, NavPage, NavSection
+from bot.admin.sticker_browser import (
+    StickerBrowser,
+    ask_sticker_meta,
+    suggest_sticker_description,
+    suggest_sticker_id,
+)
 from bot.allowlist import merge_chat_names_for_picker
 from bot.config import load_settings
+from bot.stickers.format import STICKER_IMPORT_SUFFIXES
 
 
 class _BotPowerWorker(QObject):
@@ -622,6 +629,7 @@ class AdminWindow(QMainWindow):
                     NavPage("evolution", "进化"),
                     NavPage("culture", "群文化"),
                     NavPage("impression", "印象"),
+                    NavPage("stickers", "表情"),
                 ),
             ),
             NavSection(
@@ -638,6 +646,7 @@ class AdminWindow(QMainWindow):
         self._nav.register("files", "evolution", self._build_prompt_evolution_tab())
         self._nav.register("files", "culture", self._build_group_culture_tab())
         self._nav.register("files", "impression", self._build_impressions_tab())
+        self._nav.register("files", "stickers", self._build_stickers_tab())
         self._nav.register("config", "policy", self._build_policy_tab())
         self._nav.register("config", "api", self._build_api_tab())
         self._nav.set_section_footer("config", self._build_folder_bar())
@@ -839,12 +848,57 @@ class AdminWindow(QMainWindow):
         row.setSpacing(6)
         self._btn_personas_folder = QPushButton("打开人设")
         self._btn_knowledge_folder = QPushButton("打开知识库")
+        self._btn_stickers_folder = QPushButton("打开表情包")
+        self._btn_stickers_folder.setToolTip(
+            "目录只认 .gif（真 GIF 才可能当微信表情）；"
+            "静图请用「导入」或表情页拖入，会转成 GIF。"
+        )
         self._btn_project_folder = QPushButton("打开项目根")
         row.addWidget(self._btn_personas_folder)
         row.addWidget(self._btn_knowledge_folder)
+        row.addWidget(self._btn_stickers_folder)
         row.addWidget(self._btn_project_folder)
         row.addStretch()
         return bar
+
+    def _build_stickers_tab(self) -> QWidget:
+        """Manual sticker library: open folder, import/drag images, list catalog."""
+        root = QWidget()
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(0, 0, 0, 0)
+        hint = QLabel(
+            "拖入或导入图片即可添加；每张会询问名字/描述。"
+            "目录内只认 .gif；静图会转成适合微信贴图的单帧 GIF。"
+            "网格可预览；右键可再改名字/描述。"
+        )
+        hint.setWordWrap(True)
+        hint.setProperty("role", "muted")
+        layout.addWidget(hint)
+        row = QHBoxLayout()
+        self._btn_open_stickers = QPushButton("打开表情目录")
+        self._btn_import_stickers = QPushButton("导入")
+        self._btn_refresh_stickers = QPushButton("刷新列表")
+        self._btn_import_stickers.setToolTip(
+            "可导入 .gif，或 .png / .jpg / .webp（自动转 GIF）。"
+            "每张会询问名字与描述。"
+        )
+        row.addWidget(self._btn_open_stickers)
+        row.addWidget(self._btn_import_stickers)
+        row.addWidget(self._btn_refresh_stickers)
+        row.addStretch()
+        layout.addLayout(row)
+        self._sticker_list = StickerBrowser()
+        layout.addWidget(self._sticker_list, stretch=1)
+        _sticker_drop = dict(
+            suffixes=STICKER_IMPORT_SUFFIXES,
+            allow_dirs=False,
+            tip_extra="可拖入 .gif / .png / .jpg / .webp；会询问名字与描述。",
+        )
+        enable_file_drop(root, self._on_sticker_files_dropped, **_sticker_drop)
+        enable_file_drop(
+            self._sticker_list, self._on_sticker_files_dropped, **_sticker_drop
+        )
+        return root
 
     def _build_api_tab(self) -> QWidget:
         """Edit project .env with secrets masked."""
@@ -923,7 +977,10 @@ class AdminWindow(QMainWindow):
             "选择或拖入 .txt / .md / .json；普通文本按文件名建人设包并写入 persona.txt。"
         )
         self._btn_enable_persona = QPushButton("启用")
-        self._btn_enable_persona.setToolTip("切换线上口吻；点选列表只用于编辑。")
+        self._btn_enable_persona.setToolTip(
+            "切换线上口吻并写入 personas.toml；"
+            "bot / 控制台重启后仍用该人设，并自动选中。"
+        )
         self._btn_delete_persona = QPushButton("删除")
         pack_actions.addWidget(self._btn_new_persona)
         pack_actions.addWidget(self._btn_import_persona)
@@ -1392,9 +1449,18 @@ class AdminWindow(QMainWindow):
         self._btn_knowledge_folder.clicked.connect(
             lambda: store.reveal_in_file_manager(store.knowledge_dir())
         )
+        self._btn_stickers_folder.clicked.connect(
+            lambda: store.reveal_in_file_manager(store.stickers_dir())
+        )
         self._btn_project_folder.clicked.connect(
             lambda: store.reveal_in_file_manager(bot_control.project_root())
         )
+        self._btn_open_stickers.clicked.connect(
+            lambda: store.reveal_in_file_manager(store.stickers_dir())
+        )
+        self._btn_import_stickers.clicked.connect(self.on_import_stickers)
+        self._btn_refresh_stickers.clicked.connect(self.load_stickers)
+        self._sticker_list.edit_requested.connect(self.on_edit_sticker)
         self._btn_reload_api.clicked.connect(self.load_api_settings)
         self._btn_save_api.clicked.connect(self.on_save_api_settings)
         self._btn_new_persona.clicked.connect(self.on_new_persona)
@@ -1459,6 +1525,7 @@ class AdminWindow(QMainWindow):
         self.load_impressions()
         self.load_group_cultures()
         self.load_prompt_evolution()
+        self.load_stickers()
         self.load_transcripts()
         if not self._lists_dirty:
             self._reload_chat_lists(live=self._allow_live_names)
@@ -1896,6 +1963,8 @@ class AdminWindow(QMainWindow):
         """When opening 会话/名单, try to fill rows from the live WeChat list."""
         if section == "chats" and page == "lists" and not self._lists_dirty:
             self._schedule_live_chat_refresh(quiet=True)
+        if section == "files" and page == "stickers":
+            self.load_stickers()
 
     def _schedule_live_chat_refresh(self, *, quiet: bool = True) -> None:
         """Fetch WeChat conversations in the background and merge into the table."""
@@ -2139,8 +2208,12 @@ class AdminWindow(QMainWindow):
         return default
 
     def load_personas(self, select_id: str = "") -> None:
-        """Refresh the persona pack list and reselect the current or given pack."""
-        target = select_id or self._persona_id
+        """Refresh the persona pack list; prefer given id, else current, else active."""
+        target = (
+            (select_id or "").strip()
+            or (self._persona_id or "").strip()
+            or store.persona_active_id()
+        )
         self._persona_list.blockSignals(True)
         self._persona_list.clear()
         chosen: QListWidgetItem | None = None
@@ -2260,11 +2333,11 @@ class AdminWindow(QMainWindow):
         self._persona_dirty = False
 
     def on_enable_persona(self) -> None:
-        """Mark the selected pack as active."""
+        """Persist the selected pack as active (survives bot/console restart)."""
         if not self._persona_id:
             return
-        store.set_persona_active(self._persona_id)
-        self.load_personas()
+        enabled = store.set_persona_active(self._persona_id)
+        self.load_personas(select_id=enabled)
 
     def on_new_persona(self) -> None:
         """Ask for a pack id and create it."""
@@ -2642,6 +2715,106 @@ class AdminWindow(QMainWindow):
         )
         if paths:
             self._apply_persona_import([Path(p) for p in paths])
+
+    def load_stickers(self) -> None:
+        """Refresh the manual sticker catalog icon grid."""
+        self._sticker_list.load_rows(store.list_stickers())
+
+    def on_edit_sticker(self, sticker_id: str) -> None:
+        """Right-click: edit sticker id and description."""
+        current_id = (sticker_id or "").strip()
+        if not current_id:
+            return
+        desc = ""
+        for row in store.list_stickers():
+            if str(row.get("id") or "") == current_id:
+                desc = str(row.get("description") or "").strip()
+                break
+        result = ask_sticker_meta(self, sticker_id=current_id, description=desc)
+        if result is None:
+            return
+        new_id, new_desc = result
+        try:
+            store.update_sticker(current_id, new_id=new_id, description=new_desc)
+        except ValueError as exc:
+            QMessageBox.warning(self, "修改失败", str(exc))
+            return
+        self.load_stickers()
+
+    def on_import_stickers(self) -> None:
+        """Pick image/GIF files and import them into the sticker library."""
+        paths, _filter = QFileDialog.getOpenFileNames(
+            self,
+            "导入表情",
+            str(store.stickers_dir()),
+            "表情 (*.gif *.png *.jpg *.jpeg *.webp);;GIF (*.gif);;All (*)",
+        )
+        if paths:
+            self._apply_sticker_import([Path(p) for p in paths])
+
+    def _on_sticker_files_dropped(self, paths: object) -> None:
+        """Handle drag-and-drop onto the stickers page."""
+        if isinstance(paths, list) and paths:
+            self._apply_sticker_import([Path(p) for p in paths])
+
+    def _apply_sticker_import(self, paths: list[Path]) -> None:
+        """Ask name/description per image, then import and refresh the grid."""
+        files = [
+            Path(p)
+            for p in paths
+            if Path(p).is_file()
+            and Path(p).suffix.lower() in STICKER_IMPORT_SUFFIXES
+        ]
+        if not files:
+            QMessageBox.information(
+                self,
+                "导入表情",
+                "没有可导入的图片（支持 .gif / .png / .jpg / .webp）。",
+            )
+            return
+        metas: dict[str, tuple[str, str]] = {}
+        cancelled = False
+        for index, path in enumerate(files):
+            title = (
+                f"添加表情（{index + 1}/{len(files)}）"
+                if len(files) > 1
+                else "添加表情"
+            )
+            result = ask_sticker_meta(
+                self,
+                sticker_id=suggest_sticker_id(path),
+                description=suggest_sticker_description(path),
+                title=title,
+                preview_path=path,
+            )
+            if result is None:
+                cancelled = True
+                break
+            sticker_id, description = result
+            metas[str(path.resolve())] = (sticker_id, description)
+        if not metas:
+            if cancelled:
+                return
+            QMessageBox.information(self, "导入表情", "已取消，未入库。")
+            return
+        imported = store.import_sticker_files(
+            [Path(p) for p in metas],
+            metas=metas,
+        )
+        self.load_stickers()
+        skipped = len(metas) - len(imported)
+        parts = []
+        if imported:
+            parts.append(f"已入库 {len(imported)} 个：{', '.join(imported)}")
+        if skipped:
+            parts.append(f"跳过 {skipped} 个（重复或规范化失败）")
+        if cancelled and metas:
+            parts.append("其余已取消")
+        QMessageBox.information(
+            self,
+            "导入表情",
+            "\n".join(parts) if parts else "没有新表情入库。",
+        )
 
     def _on_persona_files_dropped(self, paths: object) -> None:
         """Handle drag-and-drop onto the persona page."""

@@ -563,6 +563,93 @@ def knowledge_dir() -> Path:
     return path
 
 
+def stickers_dir() -> Path:
+    """Return the local outbound stickers folder (manual library)."""
+    settings = load_settings()
+    seed_runtime_files(settings)
+    path = settings.stickers_dir
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def stickers_index_path() -> Path:
+    """Return stickers.toml path used by the catalog."""
+    settings = load_settings()
+    seed_runtime_files(settings)
+    return settings.stickers_index_path
+
+
+def list_stickers() -> list[dict[str, Any]]:
+    """Return catalog rows currently resolvable on disk."""
+    from bot.stickers.catalog import StickerCatalog
+
+    catalog = StickerCatalog(stickers_index_path(), stickers_dir())
+    rows: list[dict[str, Any]] = []
+    for sticker_id in catalog.known_ids():
+        path = catalog.path_for(sticker_id)
+        rows.append(
+            {
+                "id": sticker_id,
+                "file": path.name if path is not None else "",
+                "description": catalog.description_for_id(sticker_id),
+                "path": str(path) if path is not None else "",
+            }
+        )
+    return rows
+
+
+def import_sticker_files(
+    paths: list[Path],
+    *,
+    metas: dict[str, tuple[str, str]] | None = None,
+) -> list[str]:
+    """Import image files into the sticker library; return imported ids.
+
+    ``metas`` maps absolute path string → (sticker_id, description).
+    """
+    from bot.stickers.format import STICKER_IMPORT_SUFFIXES
+    from bot.stickers.library import StickerLibrary
+
+    library = StickerLibrary(stickers_dir(), stickers_index_path())
+    imported: list[str] = []
+    meta_map = metas or {}
+    for raw in paths:
+        path = Path(raw)
+        if not path.is_file():
+            continue
+        if path.suffix.lower() not in STICKER_IMPORT_SUFFIXES:
+            continue
+        sticker_id = ""
+        description = ""
+        meta = meta_map.get(str(path.resolve())) or meta_map.get(str(path))
+        if meta is not None:
+            sticker_id, description = meta
+        entry = library.import_file(
+            path, sticker_id=sticker_id, description=description
+        )
+        if entry is not None:
+            imported.append(entry.id)
+    return imported
+
+
+def update_sticker(
+    sticker_id: str,
+    *,
+    new_id: str,
+    description: str,
+) -> str:
+    """Rename sticker id and/or description; return the resulting id."""
+    from bot.stickers.library import StickerLibrary
+
+    library = StickerLibrary(stickers_dir(), stickers_index_path())
+    entry = library.update_entry(
+        sticker_id,
+        new_id=new_id,
+        description=description,
+    )
+    return entry.id
+
+
 def list_group_cultures() -> list[dict[str, Any]]:
     """Return all group-culture records."""
     return _group_culture_store().list_records()

@@ -91,6 +91,17 @@ class WeJamHands:
             detail = str(getattr(result, "detail", "") or "")
             raise HandsRejected(detail or "send_text failed")
 
+    def send_image(self, chat: str, data: bytes, mime: str = "") -> None:
+        """Paste-send image/GIF bytes. Unsupported bridges raise HandsRejected."""
+        send = getattr(self._client, "send_image", None)
+        if not callable(send):
+            raise HandsRejected("send_image unsupported on this bridge")
+        with self._lock:
+            result = _call(lambda: send(chat, data, mime))
+        if not bool(getattr(result, "ok", False)):
+            detail = str(getattr(result, "detail", "") or "")
+            raise HandsRejected(detail or "send_image failed")
+
     def login_status(self) -> LoginStatus:
         """Map the proto login phase onto a PHASE_* string."""
         with self._lock:

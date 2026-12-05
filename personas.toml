@@ -1,10 +1,10 @@
 # Persona packs. Text files live under data/personas/<id>/ by default.
 # Only active is sent to the model; switch in the admin console.
-active = "baitang"
+active = "sugar2_0"
 
 [[persona]]
 id = "baitang"
-title = "白糖"
+title = "葡萄糖"
 
 [[persona]]
 id = "chongge"
@@ -37,6 +37,10 @@ title = "pige0n"
 [[persona]]
 id = "scarf"
 title = "scarf"
+
+[[persona]]
+id = "sugar2_0"
+title = "葡萄糖2.0"
 
 [[persona]]
 id = "syh"
